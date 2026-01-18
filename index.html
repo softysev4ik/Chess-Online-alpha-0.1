@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chessy Ultimate: Online & Rules Fix</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { 
+            --cell: 60px; 
+            --gold: #f1c40f; 
+            --white: #dee3e6; 
+            --black: #8ca2ad;
+            --bg: #1a1a1a;
+        }
+        body { background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; }
+
+        /* МЕНЮ */
+        #main-menu {
+            position: fixed; inset: 0; background: var(--bg); z-index: 1000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px;
+            padding: 20px; text-align: center;
+        }
+        .btn {
+            width: 300px; padding: 15px; border: none; border-radius: 8px; font-size: 16px;
+            font-weight: bold; cursor: pointer; transition: 0.3s; background: #2c3e50; color: white;
+            margin-bottom: 5px;
+        }
+        .btn:hover { background: var(--gold); color: black; }
+        .btn-gold { background: var(--gold); color: black; }
+        .btn-google { background: #db4437; color: white; }
+        
+        input { padding: 12px; width: 280px; border-radius: 8px; border: 1px solid var(--gold); background: #222; color: white; text-align: center; }
+
+        /* ВЕРХНЯ ПАНЕЛЬ */
+        .top-bar {
+            width: 100%; background: #252525; padding: 10px 0;
+            display: flex; justify-content: space-around; align-items: center;
+            border-bottom: 3px solid var(--gold);
+            position: sticky; top: 0; z-index: 100;
+        }
+        .chessy-count { font-size: 20px; color: var(--gold); font-weight: bold; }
+
+        /* ІГРОВА ЗОНА */
+        .game-wrapper { display: flex; gap: 20px; padding: 20px; flex-wrap: wrap; justify-content: center; }
+        
+        #board { 
+            display: grid; grid-template-columns: repeat(8, var(--cell)); 
+            grid-template-rows: repeat(8, var(--cell));
+            border: 5px solid #333; position: relative;
+            user-select: none;
+        }
+        .cell { width: var(--cell); height: var(--cell); display: flex; justify-content: center; align-items: center; font-size: 40px; cursor: pointer; position: relative; }
+        .cell.w { background: var(--white); }
+        .cell.b { background: var(--black); }
+        .cell.selected { background: #f1c40f !important; }
+        .cell.check { background: #e74c3c !important; box-shadow: inset 0 0 10px black; }
+
+        /* ФІГУРИ */
+        .piece { 
+            width: 100%; height: 100%; display: flex; justify-content: center; align-items: center;
+            font-size: 45px; z-index: 10; cursor: grab;
+            transition: transform 0.2s;
+        }
+        .piece.white-p { color: #fff; text-shadow: 0 0 2px #000; }
+        .piece.black-p { color: #111; text-shadow: 0 0 2px #fff; }
+        
+        .cell .hint-dot {
+            width: 15px; height: 15px; background: rgba(46, 204, 113, 0.6);
+            border-radius: 50%; position: absolute; z-index: 1;
+        }
+        .cell.can-capture { box-shadow: inset 0 0 15px rgba(231, 76, 60, 0.8); }
+
+        /* ІНШЕ */
+        .quest-list, .music-section { width: 90%; max-width: 500px; background: #252525; padding: 15px; border-radius: 12px; margin-top: 10px; border: 1px solid #444; }
+        .q-item { background: #333; padding: 10px; margin-bottom: 5px; border-left: 3px solid var(--gold); font-size: 13px; }
+        .q-item.done { opacity: 0.5; text-decoration: line-through; border-color: green; }
+
+        .inventory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 10px; }
+        .disc-item { background: #333; padding: 8px; border-radius: 8px; text-align: center; border: 1px solid transparent; }
+        .disc-item.active { border-color: var(--gold); }
+        .vinyl-disk { width: 40px; height: 40px; background: radial-gradient(circle, #222 20%, #000 100%); border-radius: 50%; margin: 0 auto 5px; border: 2px solid #555; }
+        
+        @media (max-width: 600px) { :root { --cell: 11vw; } .btn { width: 90%; } }
+    </style>
+</head>
+<body>
+
+    <div id="main-menu">
+        <h1 style="color:var(--gold); margin:0;">CHESSY ONLINE</h1>
+        <p id="user-display" style="color:#aaa;">Будь ласка, увійдіть</p>
+        
+        <div id="auth-buttons">
+            <button class="btn btn-google" onclick="loginWithGoogle()">🔑 Увійти через Google</button>
+        </div>
+
+        <div id="game-buttons" style="display:none; width: 100%; display: flex; flex-direction: column; align-items: center;">
+            <div style="background:#333; padding:10px; border-radius:8px; margin-bottom:15px; width:90%;">
+                <small>Твій код дружби:</small>
+                <div id="my-friend-code" style="color:var(--gold); font-size:24px; font-family:monospace; font-weight:bold; letter-spacing: 2px;">...</div>
+            </div>
+
+            <button class="btn" onclick="startBot('easy')">🤖 Бот (Легко)</button>
+            <button class="btn" onclick="startBot('medium')">🤖 Бот (Середньо)</button>
+            <button class="btn" onclick="startBot('hard')">🤖 Бот (Складно)</button>
+            
+            <hr style="width:80%; border-color:#444; margin: 15px 0;">
+            
+            <input type="text" id="target-id" placeholder="Введи код друга (8 символів)">
+            <button class="btn btn-gold" onclick="connectToFriend()">⚔️ Грати з другом</button>
+        </div>
+    </div>
+
+    <div class="top-bar">
+        <div class="chessy-count">🪙 <span id="balance">0</span></div>
+        <div id="status" style="font-weight:bold;">Очікування...</div>
+        <button onclick="location.reload()" style="background:#c0392b; color:white; border:none; padding:5px 10px; border-radius:4px;">Вихід</button>
+    </div>
+
+    <div class="game-wrapper">
+        <div id="board"></div>
+        
+        <div class="quest-list">
+            <h4 style="margin:0 0 10px 0; color:var(--gold)">Щоденні квести</h4>
+            <div id="quests-container"></div>
+        </div>
+
+        <div class="music-section">
+            <h4 style="margin:0 0 10px 0; color:var(--gold)">Музика</h4>
+            <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+                <span>Гучність:</span>
+                <input type="range" id="volumeSlider" min="0" max="1" step="0.1" value="0.5">
+            </div>
+            <div id="music-inventory" class="inventory-grid"></div>
+        </div>
+    </div>
+
+    <audio id="bg-audio" loop></audio>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // Твій конфіг
+    const firebaseConfig = {
+        apiKey: "AIzaSyAtQ_6wesi9Ln_9FCd3vQhDsNENLuRpoOk",
+        authDomain: "chess-game-online-2cfbb.firebaseapp.com",
+        projectId: "chess-game-online-2cfbb",
+        storageBucket: "chess-game-online-2cfbb.firebasestorage.app",
+        messagingSenderId: "433164988225",
+        appId: "1:433164988225:web:31da74d7b40e8c94bebbc0",
+        measurementId: "G-PM1HBTF1CW"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth();
+    const db = getFirestore();
+    const provider = new GoogleAuthProvider();
+
+    window.currentUser = null;
+
+    // Вхід через Google
+    window.loginWithGoogle = async () => {
+        try {
+            await signInWithPopup(auth, provider);
+        } catch (e) {
+            alert("Помилка входу: " + e.message);
+        }
+    };
+
+    // Слухач авторизації
+    onAuthStateChanged(auth, async (user) => {
+        if (user) {
+            window.currentUser = user;
+            document.getElementById('auth-buttons').style.display = 'none';
+            document.getElementById('game-buttons').style.display = 'flex'; // Щоб flex працював
+            document.getElementById('user-display').innerHTML = `Вітаємо, <b>${user.displayName}</b>`;
+            
+            // Код дружби - перші 8 символів UID
+            window.myFriendCode = user.uid.substring(0, 8).toUpperCase();
+            document.getElementById('my-friend-code').innerText = window.myFriendCode;
+            
+            // PeerJS ініціалізуємо з цим кодом
+            initPeer(window.myFriendCode);
+            
+            await loadUserData(user.uid);
+        }
+    });
+
+    // Завантаження даних з Firestore
+    async function loadUserData(uid) {
+        const userRef = doc(db, "users", uid);
+        const snap = await getDoc(userRef);
+        
+        if (snap.exists()) {
+            const data = snap.data();
+            window.balance = data.balance || 0;
+            window.myMusic = data.myMusic || [];
+            window.activeTrackId = data.activeTrackId || null;
+            // Квести можна теж тягнути, але поки залишимо локально для простоти
+        } else {
+            await setDoc(userRef, { 
+                name: auth.currentUser.displayName, 
+                balance: 0,
+                myMusic: [],
+                friendCode: window.myFriendCode
+            });
+            window.balance = 0;
+            window.myMusic = [];
+        }
+        updateUI();
+    }
+
+    // Функція збереження в хмару
+    window.saveToCloud = async (data) => {
+        if (!window.currentUser) return;
+        const userRef = doc(db, "users", window.currentUser.uid);
+        await updateDoc(userRef, data);
+    };
+</script>
+
+<script>
+    // --- ГЛОБАЛЬНІ ЗМІННІ ---
+    const PIECES = {
+        'w': { 'p': '♙', 'r': '♖', 'n': '♘', 'b': '♗', 'q': '♕', 'k': '♔' },
+        'b': { 'p': '♟', 'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚' }
+    };
+    
+    let boardState = [];
+    let selectedSq = null;
+    let playerColor = 'w';
+    let currentTurn = 'w';
+    let mode = 'bot';
+    let aiDepth = 1;
+    let gameOver = false;
+    
+    // Дані (ініціалізуються порожніми, потім заповнюються з Firebase)
+    window.balance = 0;
+    window.myMusic = [];
+    window.activeTrackId = null;
+    let quests = [];
+
+    // --- ЛОГІКА ХОДІВ І ПРАВИЛ ---
+    
+    // Перевірка, чи клітинка під ударом (для Короля)
+    function isSquareAttacked(r, c, board, attackerColor) {
+        // Перевірка пішаків
+        const pDir = attackerColor === 'w' ? -1 : 1; // Білі б'ють вгору (-1 відносно дошки масиву?? Ні, масив [0] зверху)
+        // У нас 0 рядок - це чорні, 7 - білі.
+        // Білі пішаки йдуть 6->0 (зменшення індексу). Чорні 1->7 (збільшення).
+        // Атака білого пішака: row+1 (бо він прийшов з row+1).
+        
+        // Спрощена перевірка ліній (Тура/Ферзь)
+        const dirs = [[0,1], [0,-1], [1,0], [-1,0]];
+        for (let d of dirs) {
+            let tr = r + d[0], tc = c + d[1];
+            while (tr >=0 && tr < 8 && tc >=0 && tc < 8) {
+                const p = board[tr][tc];
+                if (p) {
+                    if (p[0] === attackerColor && (p[1] === 'r' || p[1] === 'q')) return true;
+                    break; 
+                }
+                tr += d[0]; tc += d[1];
+            }
+        }
+        // Діагоналі (Слон/Ферзь)
+        const diag = [[1,1], [1,-1], [-1,1], [-1,-1]];
+        for (let d of diag) {
+            let tr = r + d[0], tc = c + d[1];
+            while (tr >=0 && tr < 8 && tc >=0 && tc < 8) {
+                const p = board[tr][tc];
+                if (p) {
+                    if (p[0] === attackerColor && (p[1] === 'b' || p[1] === 'q')) return true;
+                    break;
+                }
+                tr += d[0]; tc += d[1];
+            }
+        }
+        // Коні
+        const knights = [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]];
+        for (let k of knights) {
+            let tr = r + k[0], tc = c + k[1];
+            if (tr >=0 && tr < 8 && tc >=0 && tc < 8) {
+                const p = board[tr][tc];
+                if (p && p[0] === attackerColor && p[1] === 'n') return true;
+            }
+        }
+        // Король (не може підійти впритул)
+        for (let x=-1; x<=1; x++) {
+            for (let y=-1; y<=1; y++) {
+                if(x===0 && y===0) continue;
+                let tr = r+x, tc = c+y;
+                if (tr >=0 && tr < 8 && tc >=0 && tc < 8) {
+                    const p = board[tr][tc];
+                    if (p && p[0] === attackerColor && p[1] === 'k') return true;
+                }
+            }
+        }
+        // Пішаки (окремо бо залежать від напрямку)
+        // Якщо атакують БІЛІ, вони стоять на r+1. Якщо ЧОРНІ, на r-1.
+        const pawnRow = attackerColor === 'w' ? r + 1 : r - 1;
+        if (pawnRow >= 0 && pawnRow < 8) {
+            if (c-1 >= 0) { const p = board[pawnRow][c-1]; if (p && p[0]===attackerColor && p[1]==='p') return true; }
+            if (c+1 < 8)  { const p = board[pawnRow][c+1]; if (p && p[0]===attackerColor && p[1]==='p') return true; }
+        }
+
+        return false;
+    }
+
+    // Знайти короля
+    function findKing(board, color) {
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                if (board[r][c] && board[r][c][0] === color && board[r][c][1] === 'k') return {r, c};
+            }
+        }
+        return null; // Неможливо в нормальній грі
+    }
+
+    // Отримати ТІЛЬКИ легальні ходи (щоб не підставити короля)
+    function getLegalMoves(r, c, board) {
+        const pseudoMoves = getPseudoMoves(r, c, board);
+        const legalMoves = [];
+        const myColor = board[r][c][0];
+        
+        pseudoMoves.forEach(m => {
+            // 1. Зробити хід віртуально
+            const tempBoard = JSON.parse(JSON.stringify(board));
+            tempBoard[m.r][m.c] = tempBoard[r][c];
+            tempBoard[r][c] = null;
+            
+            // 2. Перевірити чи король в безпеці
+            const kingPos = findKing(tempBoard, myColor);
+            const opponentColor = myColor === 'w' ? 'b' : 'w';
+            
+            if (kingPos && !isSquareAttacked(kingPos.r, kingPos.c, tempBoard, opponentColor)) {
+                legalMoves.push(m);
+            }
+        });
+        return legalMoves;
+    }
+
+    // Отримати всі ходи (без перевірки шаху) - стара логіка
+    function getPseudoMoves(r, c, state) {
+        const piece = state[r][c];
+        if (!piece) return [];
+        const color = piece[0];
+        const type = piece[1];
+        const moves = [];
+        const isEnemy = (tr, tc) => state[tr] && state[tr][tc] && state[tr][tc][0] !== color;
+        const isEmpty = (tr, tc) => state[tr] && state[tr][tc] === null;
+
+        if (type === 'p') {
+            const dir = color === 'w' ? -1 : 1;
+            // Хід вперед
+            if (state[r + dir] && isEmpty(r + dir, c)) {
+                moves.push({r: r + dir, c: c});
+                // Подвійний хід
+                if ((color === 'w' && r === 6 || color === 'b' && r === 1) && isEmpty(r + 2 * dir, c)) {
+                    moves.push({r: r + 2 * dir, c: c});
+                }
+            }
+            // Биття
+            [[dir, 1], [dir, -1]].forEach(off => { 
+                const tr = r+off[0], tc = c+off[1];
+                if (state[tr] && state[tr][tc] && isEnemy(tr, tc)) moves.push({r: tr, c: tc}); 
+            });
+        }
+        // Кінь
+        if (type === 'n') {
+            [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]].forEach(o => {
+                const tr = r + o[0], tc = c + o[1];
+                if (state[tr] !== undefined && state[tr][tc] !== undefined && (isEmpty(tr, tc) || isEnemy(tr, tc))) moves.push({r: tr, c: tc});
+            });
+        }
+        // Тура, Слон, Ферзь
+        if (['r', 'b', 'q'].includes(type)) {
+            const dirs = [];
+            if (type !== 'b') dirs.push([0,1],[0,-1],[1,0],[-1,0]);
+            if (type !== 'r') dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+            dirs.forEach(d => {
+                let tr = r + d[0], tc = c + d[1];
+                while (state[tr] !== undefined && state[tr][tc] !== undefined) {
+                    if (isEmpty(tr, tc)) { moves.push({r: tr, c: tc}); }
+                    else { if (isEnemy(tr, tc)) moves.push({r: tr, c: tc}); break; }
+                    tr += d[0]; tc += d[1];
+                }
+            });
+        }
+        // Король (просто рух, перевірка безпеки буде в getLegalMoves)
+        if (type === 'k') {
+            for (let i = -1; i <= 1; i++) {
+                for (let j = -1; j <= 1; j++) {
+                    if (i === 0 && j === 0) continue;
+                    const tr = r + i, tc = c + j;
+                    if (state[tr] !== undefined && state[tr][tc] !== undefined && (isEmpty(tr, tc) || isEnemy(tr, tc))) moves.push({r: tr, c: tc});
+                }
+            }
+        }
+        return moves;
+    }
+
+    // --- GAME ENGINE ---
+    function initBoard() {
+        boardState = [
+            ['br','bn','bb','bq','bk','bb','bn','br'],
+            ['bp','bp','bp','bp','bp','bp','bp','bp'],
+            Array(8).fill(null), Array(8).fill(null), Array(8).fill(null), Array(8).fill(null),
+            ['wp','wp','wp','wp','wp','wp','wp','wp'],
+            ['wr','wn','wb','wq','wk','wb','wn','wr']
+        ];
+        gameOver = false;
+        renderBoard();
+    }
+
+    function renderBoard(hints = []) {
+        const boardEl = document.getElementById('board');
+        boardEl.innerHTML = '';
+        
+        // Перевіряємо шах для візуалізації
+        const kingW = findKing(boardState, 'w');
+        const kingB = findKing(boardState, 'b');
+        const checkW = kingW ? isSquareAttacked(kingW.r, kingW.c, boardState, 'b') : false;
+        const checkB = kingB ? isSquareAttacked(kingB.r, kingB.c, boardState, 'w') : false;
+
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                const cell = document.createElement('div');
+                cell.className = `cell ${(r+c)%2===0?'w':'b'}`;
+                
+                // Підсвітка вибору
+                if (selectedSq?.r === r && selectedSq?.c === c) cell.classList.add('selected');
+                
+                // Підсвітка шаху
+                if ((r === kingW?.r && c === kingW?.c && checkW) || (r === kingB?.r && c === kingB?.c && checkB)) {
+                    cell.classList.add('check');
+                }
+
+                const p = boardState[r][c];
+                const hint = hints.find(h => h.r === r && h.c === c);
+
+                if (hint) {
+                    if (p) cell.classList.add('can-capture');
+                    else { const dot = document.createElement('div'); dot.className = 'hint-dot'; cell.appendChild(dot); }
+                }
+
+                if(p) {
+                    const pDiv = document.createElement('div');
+                    pDiv.className = `piece ${p[0] === 'w' ? 'white-p' : 'black-p'}`;
+                    pDiv.innerHTML = PIECES[p[0]][p[1]];
+                    cell.appendChild(pDiv);
+                }
+                cell.onclick = () => handleSquareClick(r, c);
+                boardEl.appendChild(cell);
+            }
+        }
+    }
+
+    function handleSquareClick(r, c) {
+        if (gameOver || currentTurn !== playerColor) return;
+        
+        const p = boardState[r][c];
+        
+        // 1. Вибір фігури
+        if (p && p[0] === playerColor) {
+            selectedSq = {r, c};
+            const moves = getLegalMoves(r, c, boardState); // Тільки легальні!
+            renderBoard(moves);
+        } 
+        // 2. Хід
+        else if (selectedSq) {
+            const moves = getLegalMoves(selectedSq.r, selectedSq.c, boardState);
+            const move = moves.find(m => m.r === r && m.c === c);
+            if (move) {
+                executeMove(selectedSq.r, selectedSq.c, r, c);
+            }
+            selectedSq = null;
+            renderBoard();
+        }
+    }
+
+    function executeMove(fR, fC, tR, tC) {
+        const piece = boardState[fR][fC];
+        const target = boardState[tR][tC];
+
+        // Квести
+        if (target) {
+            let cat = target[1];
+            if (['r','n','b'].includes(cat)) cat = 'minor';
+            updateQuest(cat, 1);
+        }
+
+        // Рух
+        boardState[tR][tC] = piece;
+        boardState[fR][fC] = null;
+
+        // Перетворення пішака
+        if (piece[1] === 'p') {
+            if ((piece[0] === 'w' && tR === 0) || (piece[0] === 'b' && tR === 7)) {
+                boardState[tR][tC] = piece[0] + 'q'; 
+            }
+        }
+        
+        updateQuest('play', 1);
+
+        // Зміна ходу
+        const nextTurn = currentTurn === 'w' ? 'b' : 'w';
+        currentTurn = nextTurn;
+        
+        // Відправка в мультиплеєр
+        if (mode === 'pvp' && conn) {
+            conn.send({ type: 'move', board: boardState, turn: currentTurn });
+        }
+        
+        document.getElementById('status').innerText = currentTurn === playerColor ? "Твій хід" : "Хід суперника";
+        
+        // ПЕРЕВІРКА НА МАТ/ПАТ ПІСЛЯ ХОДУ
+        checkGameOverState(nextTurn);
+        renderBoard();
+
+        // Хід бота
+        if (!gameOver && mode === 'bot' && currentTurn !== playerColor) {
+            setTimeout(botMove, 500);
+        }
+    }
+
+    function checkGameOverState(turnColor) {
+        let hasMoves = false;
+        // Перевіряємо всі фігури цього кольору
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                if (boardState[r][c] && boardState[r][c][0] === turnColor) {
+                    if (getLegalMoves(r, c, boardState).length > 0) {
+                        hasMoves = true;
+                        break;
+                    }
+                }
+            }
+            if(hasMoves) break;
+        }
+
+        if (!hasMoves) {
+            const kingPos = findKing(boardState, turnColor);
+            const opponent = turnColor === 'w' ? 'b' : 'w';
+            const isCheck = kingPos && isSquareAttacked(kingPos.r, kingPos.c, boardState, opponent);
+            
+            gameOver = true;
+            
+            if (isCheck) {
+                // МАТ
+                if (mode === 'bot') {
+                    if (turnColor === playerColor) alert("МАТ! Ти програв.");
+                    else { alert("МАТ! Ти переміг бота!"); addMoney(100); }
+                } else {
+                    // PVP
+                    if (turnColor === playerColor) {
+                         alert("МАТ! ТИ ПРОГРАВ :(");
+                    } else {
+                         alert("МАТ! ТИ ВИГРАВ! :)");
+                         addMoney(100);
+                    }
+                }
+            } else {
+                alert("ПАТ! Нічия.");
+            }
+        }
+    }
+
+    // --- AI ---
+    function botMove() {
+        const moves = [];
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                if(boardState[r][c] && boardState[r][c][0] === currentTurn) {
+                    getLegalMoves(r, c, boardState).forEach(m => moves.push({fR:r, fC:c, tR:m.r, tC:m.c}));
+                }
+            }
+        }
+        if (moves.length === 0) return; // Мат/Пат вже оброблено
+
+        // Простий вибір: бити якщо можна, інакше рандом
+        let bestMove = moves[Math.floor(Math.random() * moves.length)];
+        
+        // "Medium/Hard" трохи розумніший - шукає взяття
+        if (aiDepth > 1) {
+            const captures = moves.filter(m => boardState[m.tR][m.tC] !== null);
+            if (captures.length > 0) bestMove = captures[Math.floor(Math.random() * captures.length)];
+        }
+
+        executeMove(bestMove.fR, bestMove.fC, bestMove.tR, bestMove.tC);
+    }
+
+    // --- MULTIPLAYER ---
+    let peer, conn;
+    
+    function initPeer(id) {
+        peer = new Peer(id); // Використовуємо твій 8-значний ID
+        
+        peer.on('connection', (c) => {
+            if(confirm("Гравець хоче підключитися! Грати?")) {
+                conn = c;
+                playerColor = 'b'; // Той хто приймає - чорні
+                mode = 'pvp';
+                setupConn();
+                document.getElementById('main-menu').style.display = 'none';
+                initBoard();
+            }
+        });
+    }
+
+    function connectToFriend() {
+        const targetId = document.getElementById('target-id').value.trim().toUpperCase();
+        if(!targetId) return alert("Введи ID!");
+        
+        conn = peer.connect(targetId);
+        conn.on('open', () => {
+            playerColor = 'w'; // Той хто підключається - білі
+            mode = 'pvp';
+            setupConn();
+            document.getElementById('main-menu').style.display = 'none';
+            initBoard();
+        });
+    }
+
+    function setupConn() {
+        conn.on('data', (data) => {
+            if (data.type === 'move') {
+                boardState = data.board;
+                currentTurn = data.turn;
+                document.getElementById('status').innerText = currentTurn === playerColor ? "Твій хід" : "Хід суперника";
+                renderBoard();
+                checkGameOverState(currentTurn); // Перевіряємо чи не поставили нам мат
+            }
+        });
+    }
+
+    function startBot(diff) {
+        aiDepth = diff === 'easy' ? 1 : diff === 'medium' ? 2 : 3;
+        playerColor = 'w';
+        mode = 'bot';
+        currentTurn = 'w';
+        document.getElementById('main-menu').style.display = 'none';
+        initBoard();
+    }
+
+    // --- UI/MUSIC/QUESTS ---
+    const QUEST_DATA = [
+        { id: 'play', text: 'Зробити ходів', goal: 10, reward: 10 },
+        { id: 'p', text: 'Убити пішаків', goal: 5, reward: 20 },
+        { id: 'minor', text: 'Вбити коня/слона', goal: 2, reward: 50 },
+        { id: 'q', text: 'Вбити ферзя', goal: 1, reward: 100 }
+    ];
+
+    function initQuests() {
+        quests = QUEST_DATA.map(q => ({ ...q, cur: 0, done: false }));
+        renderQuests();
+    }
+
+    function updateQuest(type, amt) {
+        let changed = false;
+        quests.forEach(q => {
+            if (q.id === type && !q.done) {
+                q.cur += amt;
+                if (q.cur >= q.goal) {
+                    q.done = true;
+                    addMoney(q.reward);
+                }
+                changed = true;
+            }
+        });
+        if (changed) renderQuests();
+    }
+
+    function addMoney(amt) {
+        window.balance += amt;
+        saveToCloud({ balance: window.balance });
+        updateUI();
+    }
+
+    function renderQuests() {
+        document.getElementById('quests-container').innerHTML = quests.map(q => 
+            `<div class="q-item ${q.done ? 'done' : ''}">
+                <b>${q.text}</b> (${q.cur}/${q.goal}) +${q.reward}🪙
+             </div>`
+        ).join('');
+    }
+
+    const TRACKS = [
+        { id: 1, title: "Chill Lofi", price: 50, url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" },
+        { id: 2, title: "Battle Epic", price: 150, url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3" },
+        { id: 3, title: "Piano", price: 300, url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3" }
+    ];
+
+    function updateUI() {
+        document.getElementById('balance').innerText = window.balance;
+        const inv = document.getElementById('music-inventory');
+        inv.innerHTML = '';
+        
+        TRACKS.forEach(t => {
+            const owned = window.myMusic.includes(t.id);
+            const active = window.activeTrackId === t.id;
+            const div = document.createElement('div');
+            div.className = `disc-item ${active ? 'active' : ''}`;
+            div.innerHTML = `
+                <div class="vinyl-disk"></div>
+                <div style="font-size:10px;">${t.title}</div>
+                ${owned 
+                    ? `<button onclick="playMusic(${t.id})" style="font-size:9px; width:100%; cursor:pointer;">${active ? 'Грає' : 'Обрати'}</button>` 
+                    : `<button onclick="buyMusic(${t.id})" style="font-size:9px; width:100%; cursor:pointer; background:var(--gold); color:black;">${t.price}🪙</button>`}
+            `;
+            inv.appendChild(div);
+        });
+    }
+
+    window.buyMusic = (id) => {
+        const t = TRACKS.find(x => x.id === id);
+        if (window.balance >= t.price) {
+            window.balance -= t.price;
+            window.myMusic.push(id);
+            saveToCloud({ balance: window.balance, myMusic: window.myMusic });
+            updateUI();
+        } else alert("Не вистачає грошей!");
+    };
+
+    window.playMusic = (id) => {
+        const t = TRACKS.find(x => x.id === id);
+        const a = document.getElementById('bg-audio');
+        if (window.activeTrackId === id) {
+            a.pause(); window.activeTrackId = null;
+        } else {
+            a.src = t.url; a.play(); window.activeTrackId = id;
+        }
+        saveToCloud({ activeTrackId: window.activeTrackId });
+        updateUI();
+    };
+    
+    document.getElementById('volumeSlider').oninput = (e) => document.getElementById('bg-audio').volume = e.target.value;
+
+    // Старт
+    initQuests();
+    updateUI();
+
+</script>
+</body>
+</html>
